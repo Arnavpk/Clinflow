@@ -1,15 +1,19 @@
 import { useState } from 'react';
-import { Image, Platform, StyleSheet, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
-  Avatar, Badge, Button, Card, CardHead, Checkbox, Col, EmptyBox, Field, Grid, Icon, Input, PageHead, StatusBadge, T, Table, type IconName,
+  Avatar, Badge, Button, Card, CardHead, Checkbox, Col, EmptyBox, Field, Grid, Icon, Input, Note, B, PageHead, StatusBadge, T, Table, type IconName,
 } from '../components/ui';
+import { useAvailability } from '../hooks/useAvailability';
+import { followUpsOnUnavailable, rescheduleFollowUps, upcomingLeaves } from '../services/schedule';
+import { patientName } from '../services/selectors';
+import { fmtDate, fmtLong, todayISO, WEEKDAYS } from '../utils/format';
 import { Page } from '../layout/Page';
 import { C, MONO, useBp } from '../theme/tokens';
 import { useStore } from '../store/AppStore';
 import { apiUpdateClinic, apiUpdateStaff } from '../services/api';
-import { ROLE_META } from '../data/constants';
-import type { BusinessPrefs, Clinic, PresetKind, Staff } from '../types';
+import { DEFAULT_BUSINESS, ROLE_META, WEEKDAYS_SHORT } from '../data/constants';
+import type { Availability, BusinessPrefs, Clinic, PresetKind, Staff } from '../types';
 
 /* ================================================================== settings home */
 export function SettingsHome() {
@@ -29,7 +33,8 @@ export function SettingsHome() {
       <Grid cols={sm ? 2 : 1}>
         {tile('building', 'Clinic Settings', 'Clinic details, doctor identity, address, timings and logo', 'Open Clinic Settings', '/settings/clinic', 'open-clinic')}
         {tile('file-text', 'Prescription Settings', 'Suggestion templates, symptoms and diagnosis presets', 'Open Prescription Settings', '/settings/prescription', 'open-rx-settings')}
-        {tile('receipt', 'Consultation, Billing & Diagnostics', 'Visit options, fees, payment policy and diagnostic communication', 'Open Consultation Settings', '/settings/consultation', 'open-biz')}
+        {tile('receipt', 'Consultation, Billing & Diagnostics', 'Visit options, fees, payment policy, follow-up messages and diagnostics', 'Open Consultation Settings', '/settings/consultation', 'open-biz')}
+        {tile('calendar', 'Doctor Availability', 'Weekly days off, leave dates and emergency leave', 'Open Availability', '/settings/availability', 'open-availability')}
       </Grid>
     </Page>
   );
@@ -369,11 +374,171 @@ export function BusinessSettings() {
           </View>
         </Card>
         <Card>
+          <CardHead icon="message" title="Follow-up messages" sub="Sent from the Follow-ups card on the dashboards" />
+          <View style={{ padding: 20, gap: 14 }}>
+            {([
+              ['followUpMsgBefore', 'Day-before reminder'],
+              ['followUpMsgToday', 'On the follow-up day'],
+              ['rescheduleMsg', 'Follow-up moved (doctor unavailable)'],
+            ] as const).map(([k, n]) => (
+              <Field key={k} label={n}>
+                <Input testID={'biz-' + k} multiline rows={4} value={biz[k]} onChangeText={txt(k)} />
+                {biz[k] !== DEFAULT_BUSINESS[k] ? (
+                  <Pressable onPress={() => updateBiz({ [k]: DEFAULT_BUSINESS[k] } as Partial<BusinessPrefs>)} style={{ marginTop: 6, alignSelf: 'flex-start' }} testID={'biz-reset-' + k}>
+                    <T style={{ fontSize: 12, fontWeight: '700', color: C.pri700 }}>Reset to default</T>
+                  </Pressable>
+                ) : null}
+              </Field>
+            ))}
+            {hint('Placeholders: {patient} {doctor} {clinic} {date} {timings} {phone} — and {oldDate} for moved follow-ups.')}
+          </View>
+        </Card>
+        <Card>
           <CardHead title="Payment and marketing integrations" />
           <View style={{ padding: 20, gap: 12 }}>
             {hint('Payment gateway: not connected. Funds cannot be collected through this prototype.')}
             {hint('Justdial partnership: planned; no live booking or advertising API is connected.')}
             {hint('Google Meet / Teams meeting creation: paste a generated meeting link for now. WhatsApp opens a chat to coordinate the call.')}
+          </View>
+        </Card>
+      </Grid>
+    </Page>
+  );
+}
+
+/* ================================================================== doctor availability */
+export function AvailabilityScreen() {
+  const { db, availability, setAvailability, mutate, openModal, toast } = useStore();
+  const { todayOff, todayReason, next } = useAvailability();
+  const { sm, lg } = useBp();
+  const today = todayISO();
+  const leaves = upcomingLeaves(availability);
+  const conflicts = followUpsOnUnavailable(db, availability, today);
+
+  /** Saves availability; follow-ups that now fall on a day off are moved after confirmation. */
+  const apply = (nextA: Availability, what: string) => {
+    const hit = followUpsOnUnavailable(db, nextA, today).length;
+    if (!hit) {
+      setAvailability(nextA);
+      toast('success', what, 'Dates the doctor is off can no longer be chosen.');
+      return;
+    }
+    openModal({
+      type: 'confirm',
+      tone: 'primary',
+      label: 'Save & move',
+      title: hit + ' follow-up' + (hit > 1 ? 's fall' : ' falls') + ' on the new day off',
+      msg: 'Save this change and move ' + (hit > 1 ? 'those follow-ups' : 'that follow-up') + ' to the doctor’s next available day? You can then message each patient.',
+      onConfirm: () => {
+        setAvailability(nextA);
+        const moved = mutate((d) => rescheduleFollowUps(d, nextA, today));
+        setTimeout(() => openModal({ type: 'moved', title: what, moved }), 0);
+      },
+    });
+  };
+  const toggleDay = (d: number) => {
+    const on = availability.weeklyOff.includes(d);
+    if (!on && availability.weeklyOff.length >= 6) {
+      toast('warning', 'At least one working day', 'The doctor needs at least one day of the week available.');
+      return;
+    }
+    const weeklyOff = on ? availability.weeklyOff.filter((x) => x !== d) : [...availability.weeklyOff, d].sort();
+    apply({ ...availability, weeklyOff }, WEEKDAYS[d] + (on ? ' is now a working day' : ' is now a day off'));
+  };
+  const removeLeave = (date: string) =>
+    openModal({
+      type: 'confirm',
+      tone: 'danger',
+      label: 'Remove',
+      title: 'Remove leave on ' + fmtDate(date) + '?',
+      msg: 'The day becomes available again. Follow-ups already moved to another day stay where they are.',
+      onConfirm: () => setAvailability({ ...availability, leaves: availability.leaves.filter((l) => l.date !== date) }),
+    });
+  const moveConflicts = () => {
+    const moved = mutate((d) => rescheduleFollowUps(d, availability, today));
+    openModal({ type: 'moved', title: 'Follow-ups moved', moved });
+  };
+
+  return (
+    <Page>
+      <PageHead
+        title="Doctor Availability"
+        sub="Days the doctor is off can’t be chosen for follow-ups. Leave moves any follow-ups already booked to the next available day."
+        crumbs={[{ label: 'Settings', href: '/settings' }, { label: 'Doctor Availability' }]}
+        actions={
+          <>
+            <Button v="d" icon="alert-triangle" label="Emergency Leave" onPress={() => openModal({ type: 'leave', kind: 'emergency' })} testID="av-emergency" />
+            <Button icon="calendar-x" label="Add Leave" onPress={() => openModal({ type: 'leave', kind: 'planned' })} testID="av-add-leave" />
+          </>
+        }
+      />
+      <Card style={{ padding: 20, marginBottom: 20 }} testID="av-today">
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
+          <View style={[st.dot, { backgroundColor: todayOff ? '#fff1f2' : '#ecfdf5', borderColor: todayOff ? '#fecdd3' : '#a7f3d0' }]}>
+            <Icon name={todayOff ? 'calendar-x' : 'check-circle'} size={20} color={todayOff ? C.rose : C.green} />
+          </View>
+          <View style={{ flexGrow: 1, flexBasis: 220 }}>
+            <T style={{ fontWeight: '800', fontSize: 15 }}>{todayOff ? 'Not available today' : 'Available today'}</T>
+            <T style={{ fontSize: 13, color: C.ink2, marginTop: 2 }}>
+              {fmtLong(today) + (todayOff ? ' · ' + (todayReason || '') : '') + (todayOff && next(today) ? ' · next available ' + fmtDate(next(today)!) : '')}
+            </T>
+          </View>
+        </View>
+      </Card>
+      {conflicts.length ? (
+        <Note tone="amber" icon="alert-triangle">
+          <B>{conflicts.length + ' upcoming follow-up' + (conflicts.length > 1 ? 's fall' : ' falls') + ' on days the doctor is off'}</B>
+          {' (' + conflicts.slice(0, 3).map((rx) => patientName(db, rx.patientId) + ' · ' + fmtDate(rx.followUp)).join(', ') + (conflicts.length > 3 ? '…' : '') + '). '}
+          <T style={{ fontWeight: '800', color: C.pri700, fontSize: 13 }} onPress={moveConflicts} testID="av-move-all">
+            Move them to the next available days
+          </T>
+        </Note>
+      ) : null}
+      <Grid weights={lg ? [1, 1] : undefined} gap={20}>
+        <Card>
+          <CardHead icon="calendar" title="Weekly days off" sub="The doctor doesn’t see patients on these days every week" />
+          <View style={{ padding: 20 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {WEEKDAYS_SHORT.map((d, i) => {
+                const off = availability.weeklyOff.includes(i);
+                return (
+                  <Pressable
+                    key={d}
+                    testID={'av-day-' + i}
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: off }}
+                    accessibilityLabel={WEEKDAYS[i] + (off ? ' — day off' : ' — working day')}
+                    onPress={() => toggleDay(i)}
+                    style={[st.day, { width: sm ? 64 : 56 }, off && { backgroundColor: '#fff1f2', borderColor: '#fecdd3' }]}
+                  >
+                    <T style={{ fontSize: 13, fontWeight: '800', color: off ? C.rose : C.ink }}>{d}</T>
+                    <T style={{ fontSize: 10, fontWeight: '700', color: off ? '#fb7185' : C.green, marginTop: 2 }}>{off ? 'OFF' : 'OPEN'}</T>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <T style={{ fontSize: 12, color: C.ink3, marginTop: 12 }}>Tap a day to switch it between working day and day off.</T>
+          </View>
+        </Card>
+        <Card>
+          <CardHead icon="calendar-x" title="Upcoming leave" sub={leaves.length ? leaves.length + ' day' + (leaves.length > 1 ? 's' : '') + ' blocked' : 'No leave planned'} />
+          <View style={{ padding: 20, gap: 10 }}>
+            {leaves.length ? (
+              leaves.map((l) => (
+                <View key={l.date} style={st.leave} testID={'av-leave-' + l.date}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                      <T style={{ fontWeight: '800' }}>{fmtLong(l.date)}</T>
+                      <Badge tone={l.kind === 'emergency' ? 'r' : 'a'} label={l.kind === 'emergency' ? 'Emergency' : 'Leave'} />
+                    </View>
+                    {l.reason ? <T style={{ fontSize: 13, color: C.ink2, marginTop: 4 }}>{l.reason}</T> : null}
+                  </View>
+                  <Button v="g" s="xs" icon="trash" label="Remove" onPress={() => removeLeave(l.date)} testID={'av-rm-' + l.date} />
+                </View>
+              ))
+            ) : (
+              <EmptyBox icon="calendar" title="No leave planned" msg="Add leave for holidays or conferences, or emergency leave when the doctor can’t come in." compact />
+            )}
           </View>
         </Card>
       </Grid>
@@ -510,6 +675,9 @@ export function ProfileScreen() {
 }
 
 const st = StyleSheet.create({
+  dot: { width: 44, height: 44, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  day: { borderWidth: 1, borderColor: C.line, backgroundColor: C.white, borderRadius: 12, paddingVertical: 10, alignItems: 'center' },
+  leave: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12 },
   logoBox: { width: 96, height: 96, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   presetItem: { borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 16, backgroundColor: C.white, flexGrow: 1, flexBasis: 220 },
   presetRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.line },

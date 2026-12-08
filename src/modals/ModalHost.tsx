@@ -1,19 +1,23 @@
 import { useState } from 'react';
 import { Linking, Platform, View } from 'react-native';
 import {
-  Badge, Button, Checkbox, EmptyBox, Field, Icon, IdChip, Input, ModalFrame, ModalShell, Note, B, SearchInput, Select, T,
+  Badge, Button, Checkbox, DateInput, EmptyBox, Field, Icon, IdChip, Input, ModalFrame, ModalShell, Note, B, SearchInput, Select, T,
 } from '../components/ui';
 import { PatientCard, PatientFormFields, PatientSummary } from '../components/domain';
+import { MovedList } from '../components/followups';
+import { useAvailability } from '../hooks/useAvailability';
+import { isUnavailable, nextAvailable, rescheduleFollowUps } from '../services/schedule';
 import { C, MONO } from '../theme/tokens';
 import { useStore } from '../store/AppStore';
 import { apiAddStaff, apiCreatePatient, apiCreateVisit, apiUpdatePatient, apiUpdateStaff, apiUpdateVisit } from '../services/api';
-import { patientById, patientName, visitById } from '../services/selectors';
+import { labsFor, patientById, patientName, rxById, visitById } from '../services/selectors';
 import { printHtml, receiptHtml } from '../services/print';
 import { PAYMENT_METHODS, ROLE_META, STAFF_DESIGNATIONS } from '../data/constants';
 import {
   emptyPatientForm, hasErrors, patientFormToData, searchPatients, validatePatient, validateStaff, type Errors, type PatientForm, type StaffForm,
 } from '../utils/validation';
-import type { ModalState, Patient, Platform3, Visit, VisitOptions, VisitType } from '../types';
+import type { Availability, ModalState, Patient, Platform3, Visit, VisitOptions, VisitType } from '../types';
+import { fmtDate, todayISO } from '../utils/format';
 
 type M<T extends ModalState['type']> = Extract<ModalState, { type: T }>;
 
@@ -50,6 +54,10 @@ function ActiveModal({ modal }: { modal: ModalState }) {
       return <BillingModal m={modal} />;
     case 'prompt':
       return <PromptModal m={modal} />;
+    case 'leave':
+      return <LeaveModal m={modal} />;
+    case 'moved':
+      return <MovedModal m={modal} />;
   }
 }
 
@@ -173,6 +181,7 @@ const PLATFORMS: [Platform3, string][] = [
 
 function VisitModal({ m }: { m: M<'visit'> }) {
   const { db, biz, mutate, toast, closeModal, go } = useStore();
+  const { todayOff, todayReason, next } = useAvailability();
   const [q, setQ] = useState('');
   const [pid, setPid] = useState<string | null>(m.pid || null);
   const [tok, setTok] = useState<Visit | null>(null);
@@ -251,6 +260,12 @@ function VisitModal({ m }: { m: M<'visit'> }) {
           </>
         }
       >
+        {todayOff ? (
+          <Note tone="amber" icon="calendar-x">
+            <B>Doctor not available today</B>
+            {' — ' + (todayReason || '') + '. Create the visit only if the patient will still be seen today' + (next(todayISO()) ? '; the next available day is ' + fmtDate(next(todayISO())!) : '') + '.'}
+          </Note>
+        ) : null}
         <View style={{ borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 16 }}>
           <PatientSummary p={p} />
         </View>
@@ -533,7 +548,7 @@ function BillingModal({ m }: { m: M<'billing'> }) {
   const [fee, setFee] = useState(String(v?.fee ?? 0));
   const [method, setMethod] = useState(v?.paymentMethod || 'Cash');
   const [link, setLink] = useState(v?.meetingLink || '');
-  const [inv, setInv] = useState((v?.investigations || []).join(', '));
+  const [inv, setInv] = useState(() => (v?.investigations?.length ? v.investigations : labsFor(db, rxById(db, v?.prescriptionId))).join(', '));
   const [home, setHome] = useState(false);
   const [consent, setConsent] = useState(false);
   if (!v) return null;
@@ -720,6 +735,96 @@ function PromptModal({ m }: { m: M<'prompt'> }) {
       <Field label={m.label}>
         <Input testID="prompt-input" value={val} onChangeText={setVal} autoFocus onSubmitEditing={submit} />
       </Field>
+    </ModalFrame>
+  );
+}
+
+/* ------------------------------------------------------------------ doctor leave / emergency */
+function LeaveModal({ m }: { m: M<'leave'> }) {
+  const { db, availability, setAvailability, mutate, toast, openModal, closeModal } = useStore();
+  const emergency = m.kind === 'emergency';
+  const today = todayISO();
+  const firstFree = isUnavailable(availability, today) ? nextAvailable(availability, today) || '' : today;
+  const [date, setDate] = useState(emergency ? firstFree : '');
+  const [reason, setReason] = useState('');
+  const [err, setErr] = useState('');
+  const booked = date ? db.prescriptions.filter((rx) => rx.followUp === date) : [];
+  const submit = () => {
+    if (!date) {
+      setErr('Choose the date the doctor is not available');
+      return;
+    }
+    const next: Availability = { ...availability, leaves: [...availability.leaves, { date, kind: m.kind, reason: reason.trim() }] };
+    setAvailability(next);
+    const moved = mutate((d) => rescheduleFollowUps(d, next, today));
+    const label = (emergency ? 'Emergency leave' : 'Leave') + ' added for ' + fmtDate(date);
+    if (moved.length) openModal({ type: 'moved', title: label, moved });
+    else {
+      closeModal();
+      toast('success', label, 'This day can no longer be chosen for follow-ups.');
+    }
+  };
+  return (
+    <ModalFrame
+      title={emergency ? 'Emergency leave' : 'Add leave'}
+      sub={emergency ? 'The doctor can’t see patients — booked follow-ups move to the next available day.' : 'Block a day so it can’t be chosen for follow-ups.'}
+      onClose={closeModal}
+      testID="modal-leave"
+      footer={
+        <>
+          <Button v="s" label="Cancel" onPress={closeModal} />
+          <Button v={emergency ? 'd' : 'p'} icon="calendar-x" label={booked.length ? 'Block day & move ' + booked.length + ' follow-up' + (booked.length > 1 ? 's' : '') : 'Block day'} onPress={submit} testID="leave-save" />
+        </>
+      }
+    >
+      <View style={{ gap: 16 }}>
+        <Field label="Date" req err={err}>
+          <DateInput
+            testID="leave-date"
+            value={date}
+            onChange={(v) => {
+              setDate(v);
+              setErr('');
+            }}
+            minDate={today}
+            isDisabled={(d) => isUnavailable(availability, d)}
+            disabledLabel="Already a day off"
+          />
+        </Field>
+        <Field label="Reason" hint="Optional — shown on the dashboards and in the availability list.">
+          <Input testID="leave-reason" value={reason} onChangeText={setReason} placeholder={emergency ? 'e.g. Family emergency' : 'e.g. Medical conference'} />
+        </Field>
+        {date ? (
+          booked.length ? (
+            <Note tone="amber" icon="calendar" style={{ marginBottom: 0 }}>
+              <B>{booked.length + ' follow-up' + (booked.length > 1 ? 's are' : ' is') + ' booked on ' + fmtDate(date) + '.'}</B>
+              {' They will move to the doctor’s next available day, and you can message each patient about the new date.'}
+            </Note>
+          ) : (
+            <Note tone="pri" icon="check-circle" style={{ marginBottom: 0 }}>
+              {'No follow-ups are booked on ' + fmtDate(date) + '.'}
+            </Note>
+          )
+        ) : null}
+      </View>
+    </ModalFrame>
+  );
+}
+
+/* ------------------------------------------------------------------ follow-ups moved to another day */
+function MovedModal({ m }: { m: M<'moved'> }) {
+  const { closeModal } = useStore();
+  const n = m.moved.length;
+  return (
+    <ModalFrame
+      size="lg"
+      title={m.title}
+      sub={n + ' follow-up' + (n === 1 ? '' : 's') + ' moved to the doctor’s next available day — let each patient know.'}
+      onClose={closeModal}
+      testID="modal-moved"
+      footer={<Button label="Done" onPress={closeModal} testID="moved-done" />}
+    >
+      <MovedList moved={m.moved} />
     </ModalFrame>
   );
 }

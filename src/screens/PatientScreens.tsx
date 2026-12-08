@@ -3,7 +3,8 @@ import { View } from 'react-native';
 import {
   Avatar, Badge, Button, Card, Col, Dropdown, EmptyBox, ErrBox, Icon, IdChip, LoadingBox, PageHead, Pagination, SearchInput, Select, T, Table, Tabs,
 } from '../components/ui';
-import { BloodBadge, RxCard, VisitCard } from '../components/domain';
+import { BloodBadge, PatientListCard, RxCard, VisitCard } from '../components/domain';
+import { IS_APP } from '../hooks/useAvailability';
 import { Page } from '../layout/Page';
 import { C, MONO, useBp } from '../theme/tokens';
 import { useStore } from '../store/AppStore';
@@ -89,7 +90,15 @@ export function PatientsScreen() {
   else
     body = (
       <>
-        <Table cols={cols} rows={rows} rowKey={(p) => p.id} testID="patients-table" />
+        {IS_APP ? (
+          <View style={{ padding: 12, gap: 10 }} testID="patients-cards">
+            {rows.map((p) => (
+              <PatientListCard key={p.id} p={p} onOpen={() => go('/patients/' + p.id)} onEdit={() => a.openEdit(p.id)} onVisit={() => a.openVisit(p.id)} />
+            ))}
+          </View>
+        ) : (
+          <Table cols={cols} rows={rows} rowKey={(p) => p.id} testID="patients-table" />
+        )}
         <Pagination page={cur} size={PAGE} total={all.length} onPage={setPage} />
       </>
     );

@@ -88,8 +88,12 @@ export interface Prescription {
   medicines: Medicine[];
   advice: string;
   followUp: string | null;
+  /** Original follow-up date when it was moved because the doctor was unavailable. */
+  followUpMovedFrom?: string;
   symptoms?: string;
   diagnosis?: string;
+  /** Lab investigations advised on this prescription, e.g. ["CBC", "HbA1c"]. */
+  labTests?: string[];
 }
 
 /** A prescription draft shown on the preview sheet (may not be saved yet). */
@@ -144,12 +148,15 @@ export interface ConsultationDraft {
   meds: CfMed[];
   advice: string;
   followUp: string;
+  /** Optional: drafts saved before lab tests existed don't have it. */
+  labTests?: string[];
 }
 
 export interface BuilderDraft {
   meds: EditMed[];
   advice: string;
   followUp: string;
+  labTests: string[];
 }
 
 export interface PresetItem {
@@ -176,7 +183,33 @@ export interface BusinessPrefs {
   providerName: string;
   providerEmail: string;
   providerWhatsApp: string;
+  /** Follow-up message templates. Placeholders: {patient} {doctor} {clinic} {date} {timings} {phone} {oldDate}. */
+  followUpMsgBefore: string;
+  followUpMsgToday: string;
+  rescheduleMsg: string;
 }
+
+export type LeaveKind = 'planned' | 'emergency';
+export interface Leave {
+  date: string;
+  kind: LeaveKind;
+  reason: string;
+}
+/** Doctor availability: weekly days off (0 = Sunday … 6 = Saturday) and individual leave dates. */
+export interface Availability {
+  weeklyOff: number[];
+  leaves: Leave[];
+}
+
+/** A follow-up that was moved to the doctor's next available day. */
+export interface MovedFollowUp {
+  rxId: string;
+  patientId: string;
+  from: string;
+  to: string;
+}
+
+export type ReminderKind = 'before' | 'today' | 'moved';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 export interface ToastItem {
@@ -210,4 +243,6 @@ export type ModalState =
   | { type: 'dupDesk'; matches: Patient[]; mobile: string; onView: (id: string) => void; onContinue: () => void }
   | { type: 'visitChoice'; onConfirm: (o: VisitOptions) => void }
   | { type: 'billing'; visitId: string }
-  | { type: 'prompt'; title: string; label: string; value: string; onSubmit: (v: string) => void };
+  | { type: 'prompt'; title: string; label: string; value: string; onSubmit: (v: string) => void }
+  | { type: 'leave'; kind: LeaveKind }
+  | { type: 'moved'; title: string; moved: MovedFollowUp[] };

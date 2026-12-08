@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { router, type Href } from 'expo-router';
 import type {
+  Availability,
   BuilderDraft,
   BusinessPrefs,
   ConsultationDraft,
@@ -15,7 +16,7 @@ import type {
   User,
 } from '../types';
 import { seedDb } from '../data/seed';
-import { CF_DIAGNOSES, CF_SYMPTOMS, DEFAULT_BUSINESS, DEMO_USERS, ROLE_META } from '../data/constants';
+import { CF_DIAGNOSES, CF_SYMPTOMS, DEFAULT_AVAILABILITY, DEFAULT_BUSINESS, DEMO_USERS, ROLE_META } from '../data/constants';
 import { KEYS, readJSON, writeJSON } from '../services/storage';
 
 /** One-shot values handed between screens (preview ⇄ editor), like the prototype's state.* fields. */
@@ -47,6 +48,12 @@ interface StoreValue {
   enabledPresets: (kind: PresetKind) => string[];
   biz: BusinessPrefs;
   updateBiz: (patch: Partial<BusinessPrefs>) => void;
+  /** Doctor's weekly days off and leave dates (persisted). */
+  availability: Availability;
+  setAvailability: (a: Availability) => void;
+  /** Reminders already sent, keyed by reminderKey() → ISO time sent (persisted). */
+  remindersSent: Record<string, string>;
+  markReminder: (key: string) => void;
   draft: ConsultationDraft | null;
   saveDraft: (d: ConsultationDraft) => void;
   clearDraft: (visitId: string) => void;
@@ -83,6 +90,8 @@ export function AppProvider({ children, initialUser }: { children: React.ReactNo
   const keepRef = useRef(true);
   const [prefs, setPrefs] = useState<PrescriptionPrefs>(defaultPrefs);
   const [biz, setBiz] = useState<BusinessPrefs>(DEFAULT_BUSINESS);
+  const [availability, setAvail] = useState<Availability>(DEFAULT_AVAILABILITY);
+  const [remindersSent, setReminders] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState<ConsultationDraft | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
@@ -95,17 +104,21 @@ export function AppProvider({ children, initialUser }: { children: React.ReactNo
   useEffect(() => {
     let alive = true;
     (async () => {
-      const [u, p, b, d] = await Promise.all([
+      const [u, p, b, d, av, rm] = await Promise.all([
         readJSON<User>(KEYS.user),
         readJSON<Partial<PrescriptionPrefs>>(KEYS.prefs),
         readJSON<Partial<BusinessPrefs>>(KEYS.business),
         readJSON<ConsultationDraft>(KEYS.draft),
+        readJSON<Partial<Availability>>(KEYS.availability),
+        readJSON<Record<string, string>>(KEYS.reminders),
       ]);
       if (!alive) return;
       if (u && initialUser === undefined) setUser(u);
       if (p) setPrefs({ ...defaultPrefs(), ...p });
       if (b) setBiz({ ...DEFAULT_BUSINESS, ...b });
       if (d) setDraft(d);
+      if (av) setAvail({ ...DEFAULT_AVAILABILITY, ...av });
+      if (rm) setReminders(rm);
       setReady(true);
     })();
     return () => {
@@ -171,6 +184,18 @@ export function AppProvider({ children, initialUser }: { children: React.ReactNo
     });
   }, []);
 
+  const setAvailability = useCallback((a: Availability) => {
+    setAvail(a);
+    writeJSON(KEYS.availability, a);
+  }, []);
+  const markReminder = useCallback((key: string) => {
+    setReminders((cur) => {
+      const next = { ...cur, [key]: new Date().toISOString() };
+      writeJSON(KEYS.reminders, next);
+      return next;
+    });
+  }, []);
+
   const saveDraft = useCallback((d: ConsultationDraft) => {
     setDraft(d);
     writeJSON(KEYS.draft, d);
@@ -188,10 +213,11 @@ export function AppProvider({ children, initialUser }: { children: React.ReactNo
   const value = useMemo<StoreValue>(
     () => ({
       ready, db, mutate, user, signIn, signOut, switchRole, prefs, updatePrefs, enabledPresets, biz, updateBiz,
+      availability, setAvailability, remindersSent, markReminder,
       draft, saveDraft, clearDraft, toasts, toast, dismissToast, modal, openModal: setModal, closeModal: () => setModal(null),
       sidebar, setSidebar, notifRead, setNotifRead, handoff, go, replace,
     }),
-    [ready, db, mutate, user, signIn, signOut, switchRole, prefs, updatePrefs, enabledPresets, biz, updateBiz, draft, saveDraft, clearDraft, toasts, toast, dismissToast, modal, sidebar, notifRead, go, replace],
+    [ready, db, mutate, user, signIn, signOut, switchRole, prefs, updatePrefs, enabledPresets, biz, updateBiz, availability, setAvailability, remindersSent, markReminder, draft, saveDraft, clearDraft, toasts, toast, dismissToast, modal, sidebar, notifRead, go, replace],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

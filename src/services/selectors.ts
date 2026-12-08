@@ -29,3 +29,15 @@ export function dateInRange(date: string, mode: string, start: string, end: stri
   if (mode === 'custom') return (!start || date >= start) && (!end || date <= end);
   return date.slice(0, 7) === t.slice(0, 7);
 }
+
+/** Lab tests for a prescription: its own list, or the tests entered on its visit's Billing & Tests. */
+export function labsFor(db: Db, rx: { labTests?: string[]; visitId?: string | null } | null | undefined): string[] {
+  if (!rx) return [];
+  if (rx.labTests && rx.labTests.length) return rx.labTests;
+  const v = rx.visitId ? visitById(db, rx.visitId) : undefined;
+  return v?.investigations || [];
+}
+
+/** Today's visit for a patient that isn't cancelled (used to show "checked in" on follow-ups). */
+export const visitTodayFor = (db: Db, pid: string) =>
+  db.visits.find((v) => v.patientId === pid && v.date === todayISO() && v.status !== 'cancelled');

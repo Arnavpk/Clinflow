@@ -2,15 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Avatar, Badge, Button, Card, Col, DateInput, Dropdown, EmptyBox, ErrBox, Field, Icon, IconButton, IdChip, Input, KLabel, Note, PageHead, SearchInput, Select, T, Table, B,
+  Avatar, Badge, Button, Card, Col, Dropdown, EmptyBox, ErrBox, Field, Icon, IconButton, IdChip, Input, KLabel, Note, PageHead, SearchInput, Select, T, Table, B,
 } from '../components/ui';
 import { PatientSummary } from '../components/domain';
+import { FollowUpPicker, LabTestsField } from '../components/followups';
 import { Page } from '../layout/Page';
 import { C, MONO, SH, useBp } from '../theme/tokens';
 import { useStore } from '../store/AppStore';
 import { useActions } from '../hooks/useActions';
 import { apiSavePrescription } from '../services/api';
-import { openVisitToday, patientById, rxById } from '../services/selectors';
+import { labsFor, openVisitToday, patientById, rxById } from '../services/selectors';
 import { durationText } from '../services/medicine';
 import { exportPdf, prescriptionHtml, printHtml } from '../services/print';
 import { FREQS, UNITS, emptyMed } from '../data/constants';
@@ -141,6 +142,7 @@ export function PrescriptionBuilderScreen({ patientId, fromRx }: { patientId?: s
       meds: template ? template.medicines.map((m) => ({ name: m.name, dosage: m.dosage, frequency: m.frequency, duration: m.duration === '' ? '' : String(m.duration), unit: m.unit })) : [emptyMed()],
       advice: template ? template.advice || '' : '',
       followUp: '',
+      labTests: template ? labsFor(db, template) : [],
     };
   });
   const [busy, setBusy] = useState(false);
@@ -159,7 +161,7 @@ export function PrescriptionBuilderScreen({ patientId, fromRx }: { patientId?: s
   const preview = () => {
     if (!named.length) return warn();
     handoff.current.bldSnap = JSON.parse(JSON.stringify(b));
-    handoff.current.draftRx = { id: null, patientId: p.id, doctor: user?.name || '', date: todayISO(), medicines: toMeds(), advice: b.advice.trim(), followUp: b.followUp || null };
+    handoff.current.draftRx = { id: null, patientId: p.id, doctor: user?.name || '', date: todayISO(), medicines: toMeds(), advice: b.advice.trim(), followUp: b.followUp || null, labTests: b.labTests };
     handoff.current.draftReturn = '/prescriptions/new?patient=' + p.id + (fromRx ? '&from=' + fromRx : '');
     handoff.current.autoPrint = false;
     go('/prescriptions/preview');
@@ -171,7 +173,7 @@ export function PrescriptionBuilderScreen({ patientId, fromRx }: { patientId?: s
       const { rx } = mutate((d) =>
         apiSavePrescription(
           d,
-          { patientId: p.id, visitId: todayV ? todayV.id : null, symptoms: todayV?.symptoms || '', diagnosis: todayV?.diagnosis || '', medicines: toMeds(), advice: b.advice.trim(), followUp: b.followUp || null },
+          { patientId: p.id, visitId: todayV ? todayV.id : null, symptoms: todayV?.symptoms || '', diagnosis: todayV?.diagnosis || '', medicines: toMeds(), advice: b.advice.trim(), followUp: b.followUp || null, labTests: b.labTests },
           false,
           user?.name || db.clinic.doctorName,
         ),
@@ -231,12 +233,15 @@ export function PrescriptionBuilderScreen({ patientId, fromRx }: { patientId?: s
             />
           ))}
         </View>
+        <View style={{ marginTop: 20 }}>
+          <LabTestsField value={b.labTests || []} onChange={(labs) => setB((x) => ({ ...x, labTests: labs }))} testID="bld-labs" />
+        </View>
         <Field label="Advice" hint="General instructions printed on the prescription." style={{ marginTop: 20 }}>
           <Input testID="bld-advice" multiline rows={3} value={b.advice} onChangeText={(v) => setB((x) => ({ ...x, advice: v }))} placeholder="e.g. Take plenty of fluids. Rest for 2 days." />
         </Field>
-        <Field label="Follow-up Date" hint="Optional" style={{ marginTop: 14 }}>
-          <DateInput testID="bld-followup" value={b.followUp} onChange={(v) => setB((x) => ({ ...x, followUp: v }))} />
-        </Field>
+        <View style={{ marginTop: 14 }}>
+          <FollowUpPicker testID="bld-followup" value={b.followUp} onChange={(v) => setB((x) => ({ ...x, followUp: v }))} />
+        </View>
       </Card>
     </Page>
   );
@@ -252,15 +257,16 @@ export function PrescriptionViewScreen({ rxId, from }: { rxId: string; from?: st
   const auto = useRef(handoff.current.autoPrint);
   const p = rx ? patientById(db, rx.patientId) || { name: 'Unknown', id: rx.patientId, age: '—' as unknown as number, gender: '—', bloodGroup: '' } : undefined;
   const cl = db.clinic;
+  const labs = isDraft ? rx?.labTests || [] : labsFor(db, rxById(db, rxId));
 
   const doPrint = async () => {
     if (!rx || !p) return;
-    const ok = await printHtml(prescriptionHtml(rx, p, cl));
+    const ok = await printHtml(prescriptionHtml(rx, p, cl, labs));
     if (!ok) toast('error', 'Unable to print', 'The print service is not available on this device.');
   };
   const doPdf = async () => {
     if (!rx || !p) return;
-    const r = await exportPdf(prescriptionHtml(rx, p, cl), 'Prescription ' + (rx.id || 'draft'));
+    const r = await exportPdf(prescriptionHtml(rx, p, cl, labs), 'Prescription ' + (rx.id || 'draft'));
     if (r === 'printed') toast('info', 'Opening print dialog', 'Choose “Save as PDF” as the destination to export the file.');
     if (r === 'failed') toast('error', 'PDF export failed', 'The PDF could not be generated on this device.');
   };
@@ -364,6 +370,22 @@ export function PrescriptionViewScreen({ rxId, from }: { rxId: string; from?: st
             <T style={{ fontSize: 12, color: C.ink3, textAlign: 'center' }}>No medicines recorded on this prescription.</T>
           </View>
         )}
+        {labs.length ? (
+          <View style={{ marginTop: 28 }} testID="rx-labs">
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Icon name="flask" size={14} color={C.ink3} />
+              <KLabel>Lab Investigations</KLabel>
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 10, rowGap: 8 }}>
+              {labs.map((t, i) => (
+                <View key={t + i} style={{ width: sm ? '50%' : '100%', flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingRight: 12 }}>
+                  <T style={{ width: 22, fontFamily: MONO, fontSize: 12, color: C.ink3, marginTop: 1 }}>{String(i + 1).padStart(2, '0')}</T>
+                  <T style={{ flex: 1, fontSize: 14, fontWeight: '600', color: C.slate700 }}>{t}</T>
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
         {rx.advice ? (
           <View style={{ marginTop: 28 }}>
             <KLabel>Advice</KLabel>

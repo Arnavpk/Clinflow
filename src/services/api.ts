@@ -87,6 +87,14 @@ export interface RxPayload {
   medicines: Prescription['medicines'];
   advice: string;
   followUp: string | null;
+  labTests: string[];
+}
+
+/** Keeps the visit's lab investigations (used by Billing & Tests) in step with the prescription. */
+function syncLabs(v: Visit | undefined, labs: string[]) {
+  if (!v || !labs.length) return;
+  const cur = v.investigations || [];
+  v.investigations = [...cur, ...labs.filter((t) => !cur.some((x) => x.toLowerCase() === t.toLowerCase()))];
 }
 
 /** POST /prescriptions (new) or PUT /prescriptions/{id} (existing for this visit) */
@@ -94,7 +102,9 @@ export function apiSavePrescription(db: Db, payload: RxPayload, complete: boolea
   const existing = payload.visitId ? db.prescriptions.find((r) => r.visitId === payload.visitId) : undefined;
   const v = payload.visitId ? db.visits.find((x) => x.id === payload.visitId) : undefined;
   if (existing) {
+    if (existing.followUp !== payload.followUp) delete existing.followUpMovedFrom;
     Object.assign(existing, payload);
+    syncLabs(v, payload.labTests);
     if (v) {
       v.symptoms = payload.symptoms;
       v.diagnosis = payload.diagnosis;
@@ -105,6 +115,7 @@ export function apiSavePrescription(db: Db, payload: RxPayload, complete: boolea
   const rx: Prescription = { id: 'RX-' + db.seq.rx, date: todayISO(), doctor, ...payload };
   db.prescriptions.unshift(rx);
   db.seq.rx++;
+  syncLabs(v, payload.labTests);
   if (v) {
     v.symptoms = payload.symptoms;
     v.diagnosis = payload.diagnosis;

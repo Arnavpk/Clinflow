@@ -18,8 +18,14 @@ const esc = (s: unknown) =>
 const HEART =
   '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.51 4.04 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>';
 
-export function prescriptionHtml(rx: DraftRx, p: Pick<Patient, 'name' | 'id' | 'gender'> & { age: number | string; bloodGroup?: string }, cl: Clinic): string {
+export function prescriptionHtml(
+  rx: DraftRx,
+  p: Pick<Patient, 'name' | 'id' | 'gender'> & { age: number | string; bloodGroup?: string },
+  cl: Clinic,
+  labs: string[] = rx.labTests || [],
+): string {
   const meds = rx.medicines || [];
+  const labList = labs.map((t, i) => '<li><span class="mono faint">' + String(i + 1).padStart(2, '0') + '</span>' + esc(t) + '</li>').join('');
   const rows = meds
     .map(
       (m, i) =>
@@ -41,6 +47,7 @@ export function prescriptionHtml(rx: DraftRx, p: Pick<Patient, 'name' | 'id' | '
   .k{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.12em;color:#87988f}.v{font-size:14px;font-weight:700;margin-top:2px}
   table{width:100%;border-collapse:collapse;margin-top:24px}th{text-align:left;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:#87988f;border-bottom:2px solid #e2e8e6;padding:8px 12px 8px 0}
   td{padding:12px 12px 12px 0;border-bottom:1px solid #e3eae780;vertical-align:top}.r{text-align:right;padding-right:0}.sub{font-size:12px;color:#51655e;margin-top:2px}
+  .labs{margin-top:28px}.labs ul{list-style:none;margin:10px 0 0;padding:0;columns:2;column-gap:24px}.labs li{font-weight:600;color:#334155;padding:4px 0;break-inside:avoid}.labs li span{display:inline-block;width:26px;font-size:12px}
   .adv{margin-top:28px}.adv .t{margin-top:8px;border-left:2px solid #bce5d9;padding-left:16px;line-height:1.6;color:#334155;white-space:pre-wrap}
   .fu{display:inline-block;border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:999px;padding:8px 16px;font-size:13px;font-weight:700;margin-top:24px}
   .foot{margin-top:48px;display:flex;justify-content:space-between;align-items:flex-end}.sign{width:200px;border-top:1px solid #cbd5d0;padding-top:8px;text-align:center}
@@ -52,6 +59,7 @@ export function prescriptionHtml(rx: DraftRx, p: Pick<Patient, 'name' | 'id' | '
   <div class="pt"><div><div class="k">Patient Name</div><div class="v">${esc(p.name)}</div></div><div><div class="k">Patient ID</div><div class="v mono">${esc(p.id)}</div></div>
   <div><div class="k">Age / Gender</div><div class="v">${esc(p.age)} yrs · ${esc(p.gender)}</div></div><div><div class="k">Blood Group</div><div class="v">${esc(p.bloodGroup || '—')}</div></div><div><div class="k">Date</div><div class="v">${fmtDate(rx.date)}</div></div></div>
   ${meds.length ? '<table><thead><tr><th style="width:36px">#</th><th>Medicine</th><th>Dosage</th><th>Frequency</th><th class="r">Duration</th></tr></thead><tbody>' + rows + '</tbody></table>' : '<div class="none">No medicines recorded on this prescription.</div>'}
+  ${labs.length ? '<div class="labs"><div class="k">Lab Investigations</div><ul>' + labList + '</ul></div>' : ''}
   ${rx.advice ? '<div class="adv"><div class="k">Advice</div><div class="t">' + esc(rx.advice) + '</div></div>' : ''}
   ${rx.followUp ? '<div class="fu">Follow-up: ' + fmtDate(rx.followUp) + '</div>' : ''}
   <div class="foot"><p class="faint" style="font-size:12px;max-width:240px;line-height:1.6">Computer-generated prescription · TriSetu CMS V1<br>${fmtDate(rx.date)}</p>

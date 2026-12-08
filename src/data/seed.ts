@@ -55,6 +55,7 @@ export function seedDb(): Db {
           { name: 'Amlodipine', dosage: '2.5 mg', frequency: '1-0-1', duration: 30, unit: 'Days' },
         ],
         advice: 'Reduce salt intake. 30 minutes of brisk walk daily. Monitor BP weekly.', followUp: daysAhead(30),
+        labTests: ['Lipid profile', 'KFT (Renal function test)', 'ECG'],
       },
       {
         id: 'RX-090', visitId: 'V-087', patientId: 'PAT001', date: daysAgo(12), doctor: 'Dr. Aditi Verma',
@@ -79,6 +80,29 @@ export function seedDb(): Db {
           { name: 'Calamine lotion', dosage: 'Topical', frequency: 'SOS', duration: 7, unit: 'Days' },
         ],
         advice: 'Avoid harsh soaps and known allergens.', followUp: daysAgo(2),
+      },
+      {
+        id: 'RX-071', visitId: 'V-071', patientId: 'PAT002', date: daysAgo(30), doctor: 'Dr. Aditi Verma',
+        medicines: [
+          { name: 'Pantoprazole', dosage: '40 mg', frequency: '1-0-0', duration: 30, unit: 'Days', mealTiming: 'Before food' },
+          { name: 'Domperidone', dosage: '10 mg', frequency: '1-0-1', duration: 7, unit: 'Days', mealTiming: 'Before food' },
+        ],
+        advice: 'Avoid spicy and oily food. Small frequent meals.', followUp: T,
+        labTests: ['H. pylori stool antigen'],
+      },
+      {
+        id: 'RX-058', visitId: 'V-058', patientId: 'PAT009', date: daysAgo(20), doctor: 'Dr. Aditi Verma',
+        medicines: [
+          { name: 'Aceclofenac + Paracetamol', dosage: '100/325 mg', frequency: '1-0-1', duration: 10, unit: 'Days', mealTiming: 'After food' },
+          { name: 'Calcium + Vitamin D3', dosage: '500 mg', frequency: '0-1-0', duration: 3, unit: 'Months' },
+        ],
+        advice: 'Knee strengthening exercises daily. Avoid squatting and climbing stairs.', followUp: daysAhead(1),
+        labTests: ['Vitamin D (25-OH)', 'X-ray both knees (AP / Lateral)'],
+      },
+      {
+        id: 'RX-083', visitId: null, patientId: 'PAT004', date: daysAgo(7), doctor: 'Dr. Aditi Verma',
+        medicines: [{ name: 'Levocetirizine', dosage: '5 mg', frequency: '0-0-1', duration: 7, unit: 'Days' }],
+        advice: 'Steam inhalation twice daily.', followUp: T,
       },
     ],
     seq: { patient: 35, token: 8, visit: 108, rx: 102, staff: 4 },

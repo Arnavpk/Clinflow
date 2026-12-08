@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import {
-  Badge, Button, Card, CardHead, Checkbox, DateInput, EmptyBox, ErrBox, Field, Grid, Icon, IconButton, Input, Note, PageHead, Radio, Select, StatusBadge, T, type TextInputRef,
+  Badge, Button, Card, CardHead, Checkbox, EmptyBox, ErrBox, Field, Grid, Icon, IconButton, Input, Note, PageHead, Radio, Select, StatusBadge, T, type TextInputRef,
 } from '../components/ui';
 import { PatientSummary, RxCard, VisitCard } from '../components/domain';
+import { FollowUpPicker, LabTestsField } from '../components/followups';
 import { Page } from '../layout/Page';
 import { C, useBp } from '../theme/tokens';
 import { useStore } from '../store/AppStore';
@@ -170,6 +171,7 @@ export function ConsultationScreen({ visitId }: { visitId: string }) {
       meds: saved ? saved.medicines.map(cfNormalize) : [],
       advice: saved ? saved.advice || '' : '',
       followUp: saved ? saved.followUp || '' : '',
+      labTests: saved?.labTests?.length ? saved.labTests : v.investigations || [],
     };
   });
   const [busy, setBusy] = useState(false);
@@ -255,6 +257,7 @@ export function ConsultationScreen({ visitId }: { visitId: string }) {
     medicines: c.meds.filter((m) => m.name.trim()).map(cfPersist),
     advice: c.advice.trim(),
     followUp: c.followUp || null,
+    labTests: c.labTests || [],
   });
   const needMed = () => {
     if (payload().medicines.length) return false;
@@ -278,7 +281,7 @@ export function ConsultationScreen({ visitId }: { visitId: string }) {
     if (needMed()) return;
     const pl = payload();
     handoff.current.consSnap = JSON.parse(JSON.stringify(c));
-    handoff.current.draftRx = { id: saved ? saved.id : null, patientId: pl.patientId, doctor: user?.name || db.clinic.doctorName, date: todayISO(), medicines: pl.medicines, advice: pl.advice, followUp: pl.followUp };
+    handoff.current.draftRx = { id: saved ? saved.id : null, patientId: pl.patientId, doctor: user?.name || db.clinic.doctorName, date: todayISO(), medicines: pl.medicines, advice: pl.advice, followUp: pl.followUp, labTests: pl.labTests };
     handoff.current.draftReturn = from;
     handoff.current.autoPrint = mode;
     if (mode === 'pdf') toast('info', 'Preparing PDF', 'The A4 prescription will open in the share sheet so you can save or send it.');
@@ -287,7 +290,7 @@ export function ConsultationScreen({ visitId }: { visitId: string }) {
   const reuse = (rxId: string) => {
     const rx = rxById(db, rxId);
     if (!rx) return;
-    update((d) => ({ ...d, meds: rx.medicines.map(cfNormalize), advice: rx.advice || '', followUp: rx.followUp || '' }));
+    update((d) => ({ ...d, meds: rx.medicines.map(cfNormalize), advice: rx.advice || '', followUp: rx.followUp && rx.followUp >= todayISO() ? rx.followUp : '', labTests: rx.labTests || [] }));
     toast('info', 'Prescription reused', rx.id + ' loaded as a NEW prescription for this visit — the original stays untouched.');
   };
 
@@ -297,7 +300,7 @@ export function ConsultationScreen({ visitId }: { visitId: string }) {
     <>
       {sm ? (
         <T style={{ marginRight: 'auto', fontSize: 12, color: C.ink3 }} testID="cons-sum">
-          {named + ' medicine(s)' + (saved ? ' · updating ' + saved.id : '') + (c.followUp ? ' · follow-up ' + fmtDate(c.followUp) : '')}
+          {named + ' medicine(s)' + (saved ? ' · updating ' + saved.id : '') + (c.labTests?.length ? ' · ' + c.labTests.length + ' lab test(s)' : '') + (c.followUp ? ' · follow-up ' + fmtDate(c.followUp) : '')}
         </T>
       ) : null}
       <Button s={bs} style={bst} v="s" icon="eye" label="Preview" onPress={() => preview(false)} testID="rx-preview" />
@@ -429,12 +432,15 @@ export function ConsultationScreen({ visitId }: { visitId: string }) {
                   <T style={{ fontSize: 13, color: C.ink3, textAlign: 'center' }}>No medicines yet. Search above and press Enter to add one.</T>
                 </View>
               )}
+              <View style={{ marginTop: 20 }}>
+                <LabTestsField value={c.labTests || []} onChange={(labs) => update((d) => ({ ...d, labTests: labs }))} testID="cf-labs" />
+              </View>
               <Field label="Advice" style={{ marginTop: 20 }}>
                 <Input testID="cf-advice" multiline rows={3} value={c.advice} onChangeText={(x) => setField('advice', x)} placeholder="General advice…" />
               </Field>
-              <Field label="Follow-up Date" hint="Optional" style={{ marginTop: 14 }}>
-                <DateInput testID="cf-followup" value={c.followUp} onChange={(x) => setField('followUp', x)} />
-              </Field>
+              <View style={{ marginTop: 14 }}>
+                <FollowUpPicker testID="cf-followup" value={c.followUp} onChange={(x) => setField('followUp', x)} />
+              </View>
             </View>
           </Card>
         </View>

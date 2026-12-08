@@ -1,13 +1,57 @@
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { Button, Card, CardHead, EmptyBox, Grid, Icon, PageHead, SearchInput, StatCard, StatusBadge, T, TokChip } from '../components/ui';
-import { QueueCards, TokenCard } from '../components/domain';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
+import { B, Button, Card, CardHead, EmptyBox, Grid, Icon, Note, PageHead, SearchInput, StatCard, StatusBadge, T, TokChip } from '../components/ui';
+import { QueueView, TokenCard } from '../components/domain';
+import { FollowUpsCard } from '../components/followups';
+import { IS_APP, useAvailability } from '../hooks/useAvailability';
 import { Page } from '../layout/Page';
 import { C, useBp } from '../theme/tokens';
 import { useStore } from '../store/AppStore';
 import { useActions } from '../hooks/useActions';
 import { patientById, patientName, todaysVisits } from '../services/selectors';
-import { dayPart, fmtLong, todayISO } from '../utils/format';
+import { dayPart, fmtDate, fmtLong, todayISO } from '../utils/format';
+
+/**
+ * Stat cards: a grid on the web and on tablets; in the phone app a single row you swipe sideways,
+ * with the next card peeking in so it's clear the row scrolls.
+ */
+function StatRow({ cols, children }: { cols: number; children: React.ReactNode }) {
+  const { md, sm, width } = useBp();
+  if (!IS_APP || md) return <Grid cols={cols}>{children}</Grid>;
+  const pad = sm ? 24 : 16;
+  const cardW = Math.min(230, Math.round((width - pad * 2) * 0.62));
+  return (
+    <ScrollView
+      horizontal
+      testID="stat-row"
+      showsHorizontalScrollIndicator={false}
+      decelerationRate="fast"
+      snapToInterval={cardW + 12}
+      snapToAlignment="start"
+      style={{ marginHorizontal: -pad }}
+      contentContainerStyle={{ paddingHorizontal: pad, gap: 12 }}
+    >
+      {React.Children.toArray(children).map((c, i) => (
+        <View key={i} style={{ width: cardW }}>
+          {c}
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+/** Banner when the doctor is off today (weekly day off or leave). */
+function DoctorOffBanner() {
+  const { todayOff, todayReason, next } = useAvailability();
+  if (!todayOff) return null;
+  const n = next(todayISO());
+  return (
+    <Note tone="amber" icon="calendar-x">
+      <B>Doctor not available today</B>
+      {' — ' + (todayReason || '') + '. ' + (n ? 'Next available day: ' + fmtDate(n) + '.' : '')}
+    </Note>
+  );
+}
 
 export function DoctorDashboard() {
   const { db, user } = useStore();
@@ -38,18 +82,20 @@ export function DoctorDashboard() {
           </>
         }
       />
-      <Grid cols={xl ? 4 : sm ? 2 : 1}>
+      <DoctorOffBanner />
+      <StatRow cols={xl ? 4 : sm ? 2 : 1}>
         <StatCard label="Patients Today" value={pToday} sub={'across ' + tv.length + ' visits'} icon="users" tone="p" loading={ref} />
         <StatCard label="Waiting" value={waitingL.length} sub="Awaiting consultation" icon="clock" tone="a" loading={ref} />
         <StatCard label="Completed" value={done} sub="Finished today" icon="check-circle" tone="g" loading={ref} />
         <StatCard label="Cancelled" value={canc} sub="Cancelled today" icon="ban" tone="s" loading={ref} />
-      </Grid>
+      </StatRow>
       <Grid weights={lg ? [2, 1] : undefined} gap={20} style={{ marginTop: 20 }}>
         <Card>
           <CardHead icon="clipboard" title={'Today’s Queue'} sub={'Live view of today’s visits'} />
-          <QueueCards
+          <QueueView
             visits={tv}
             role="doctor"
+            compact
             from="/doctor/dashboard"
             empty={<EmptyBox icon="inbox" title="No visits today" msg="When the reception desk creates visits, they will appear here." />}
           />
@@ -84,6 +130,7 @@ export function DoctorDashboard() {
               )}
             </View>
           </Card>
+          <FollowUpsCard />
         </View>
       </Grid>
     </Page>
@@ -105,11 +152,12 @@ export function ReceptionDashboard() {
   return (
     <Page>
       <PageHead title="Reception Overview" sub={fmtLong(todayISO()) + ' · ' + db.clinic.name} />
-      <Grid cols={xl ? 3 : sm ? 2 : 1}>
+      <DoctorOffBanner />
+      <StatRow cols={xl ? 3 : sm ? 2 : 1}>
         <StatCard label="Patients Today" value={pToday} sub={'across ' + tv.length + ' visits'} icon="users" tone="p" />
         <StatCard label="Current Token" value={current ? current.token : '—'} sub={current ? patientName(db, current.patientId) : 'No active consultation'} icon="play" dark mono />
         <StatCard label="Pending Queue" value={waiting.length} sub={waiting[0] ? 'Next: ' + waiting[0].token : 'Queue clear'} icon="clock" tone="a" />
-      </Grid>
+      </StatRow>
       <Card style={{ marginTop: 20, padding: 20 }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 20 }}>
           <View style={{ flexGrow: 1, flexBasis: 260, minWidth: 0 }}>
@@ -119,7 +167,7 @@ export function ReceptionDashboard() {
               <SearchInput testID="rd-q" big value={q} onChangeText={setQ} onSubmit={deskGo} placeholder="Search a patient to create a visit…" />
             </View>
           </View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, maxWidth: '100%', flexShrink: 1 }}>
             <Button icon="user-plus" label="Register Patient" onPress={a.openAddPatient} testID="rd-register" />
             <Button v="s" icon="plus" label="Create Visit" onPress={() => a.openVisit()} testID="rd-create-visit" />
             <Button v="g" iconRight="arrow-right" label="View Queue" onPress={() => go('/visits')} />
@@ -138,13 +186,16 @@ export function ReceptionDashboard() {
             </Pressable>
           }
         />
-        <QueueCards
+        <QueueView
           visits={tv}
           role="reception"
           from="/reception/dashboard"
           empty={<EmptyBox icon="inbox" title="No visits today" msg={'Register a patient and create a visit to start today’s queue.'} action={<Button icon="user-plus" label="Register Patient" onPress={a.openAddPatient} />} />}
         />
       </Card>
+      <View style={{ marginTop: 20 }}>
+        <FollowUpsCard />
+      </View>
     </Page>
   );
 }

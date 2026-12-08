@@ -1,4 +1,4 @@
-import type { BusinessPrefs, EditMed, Role, User } from '../types';
+import type { Availability, BusinessPrefs, EditMed, Role, User } from '../types';
 import type { IconName } from '../components/ui/icons';
 
 export const DEMO_USERS: Record<Role, User> = {
@@ -40,6 +40,16 @@ export const STAFF_DESIGNATIONS = ['Receptionist', 'Front Desk Executive', 'Nurs
 
 export const PAYMENT_METHODS = ['Cash', 'UPI', 'Card', 'Other'];
 
+/** Common lab investigations offered as one-tap chips (free text is also allowed). */
+export const LAB_TESTS = [
+  'CBC', 'ESR', 'CRP', 'Blood sugar (FBS / PPBS)', 'HbA1c', 'Lipid profile', 'LFT (Liver function test)', 'KFT (Renal function test)',
+  'Thyroid profile (T3, T4, TSH)', 'Urine routine', 'Vitamin D (25-OH)', 'Vitamin B12', 'Dengue NS1 antigen', 'Malaria antigen', 'Widal test',
+  'Chest X-ray', 'ECG', 'USG abdomen',
+];
+
+export const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const DEFAULT_AVAILABILITY: Availability = { weeklyOff: [0], leaves: [] };
+
 export const DEFAULT_BUSINESS: BusinessPrefs = {
   onlineEnabled: false,
   offlinePaymentsEnabled: true,
@@ -53,6 +63,12 @@ export const DEFAULT_BUSINESS: BusinessPrefs = {
   providerName: '',
   providerEmail: '',
   providerWhatsApp: '',
+  followUpMsgBefore:
+    'Hello {patient}, this is a reminder from {clinic}. Your follow-up visit with {doctor} is tomorrow, {date}. Clinic timings: {timings}. To reschedule, please call {phone}.',
+  followUpMsgToday:
+    'Hello {patient}, your follow-up visit with {doctor} at {clinic} is today, {date}. Clinic timings: {timings}. Please bring your previous prescription and any reports. Call {phone} for help.',
+  rescheduleMsg:
+    'Hello {patient}, {doctor} is not available on {oldDate}. Your follow-up visit at {clinic} has been moved to {date}. Clinic timings: {timings}. To choose another day, please call {phone}.',
 };
 
 export type NavItem =
@@ -68,6 +84,7 @@ export const NAV: Record<Role, NavItem[]> = {
     { l: 'Prescriptions', ic: 'file-text', r: '/prescriptions', m: ['/prescriptions'] },
     { sec: 'Clinic', line: true },
     { l: 'Settings', ic: 'settings', r: '/settings', m: ['/settings/clinic', '/settings/prescription', '/settings/consultation'] },
+    { l: 'Availability', ic: 'calendar', r: '/settings/availability', m: [] },
     { l: 'Staff', ic: 'idcard', r: '/settings/staff', m: [] },
     { sec: 'Account', line: true },
     { l: 'Profile', ic: 'user', r: '/profile', m: [] },

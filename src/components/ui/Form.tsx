@@ -242,7 +242,26 @@ export function Select({
 /* ------------------------------------------------------------------ Date input (replaces <input type=date>) */
 const WD = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
-export function DateInput({ value, onChange, testID, placeholder = 'dd/mm/yyyy' }: { value: string; onChange: (v: string) => void; testID?: string; placeholder?: string }) {
+export function DateInput({
+  value,
+  onChange,
+  testID,
+  placeholder = 'dd/mm/yyyy',
+  minDate,
+  isDisabled,
+  disabledLabel = 'Not available',
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  testID?: string;
+  placeholder?: string;
+  /** Earliest selectable date (yyyy-mm-dd). */
+  minDate?: string;
+  /** Return true for dates that can't be picked (e.g. the doctor's days off). */
+  isDisabled?: (date: string) => boolean;
+  /** Legend text explaining disabled dates. */
+  disabledLabel?: string;
+}) {
   const [open, setOpen] = useState(false);
   const base = parseISO(value) || new Date();
   const [cursor, setCursor] = useState({ y: base.getFullYear(), m: base.getMonth() });
@@ -269,6 +288,7 @@ export function DateInput({ value, onChange, testID, placeholder = 'dd/mm/yyyy' 
     return { y: nd.getFullYear(), m: nd.getMonth() };
   });
   const today = todayISO();
+  const blocked = (v: string) => (!!minDate && v < minDate) || (!!isDisabled && isDisabled(v));
 
   return (
     <>
@@ -302,28 +322,61 @@ export function DateInput({ value, onChange, testID, placeholder = 'dd/mm/yyyy' 
               const v = iso(new Date(cursor.y, cursor.m, n));
               const on = v === value;
               const isToday = v === today;
+              const off = blocked(v);
+              const offMark = !!isDisabled && isDisabled(v);
               return (
                 <Pressable
                   key={v}
                   testID={testID ? testID + '-day-' + v : undefined}
+                  disabled={off}
+                  accessibilityState={{ disabled: off, selected: on }}
+                  accessibilityLabel={v + (offMark ? ' — ' + disabledLabel : '')}
                   onPress={() => {
                     onChange(v);
                     setOpen(false);
                   }}
                   style={s.calCell}
                 >
-                  <View style={[s.calDay, isToday && { borderWidth: 1, borderColor: C.pri300 }, on && { backgroundColor: C.pri600 }]}>
-                    <T style={{ fontSize: 13, fontWeight: on || isToday ? '800' : '600', color: on ? C.white : C.ink }}>{n}</T>
+                  <View
+                    style={[
+                      s.calDay,
+                      isToday && { borderWidth: 1, borderColor: C.pri300 },
+                      offMark && { backgroundColor: '#fff1f2' },
+                      on && { backgroundColor: off ? '#fecdd3' : C.pri600 },
+                    ]}
+                  >
+                    <T
+                      style={{
+                        fontSize: 13,
+                        fontWeight: on || isToday ? '800' : '600',
+                        color: on && !off ? C.white : off ? (offMark ? '#fb7185' : C.border2) : C.ink,
+                        textDecorationLine: offMark ? 'line-through' : 'none',
+                      }}
+                    >
+                      {n}
+                    </T>
                   </View>
                 </Pressable>
               );
             })}
           </View>
+          {isDisabled ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, paddingHorizontal: 4 }}>
+              <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: '#fff1f2', alignItems: 'center', justifyContent: 'center' }}>
+                <T style={{ fontSize: 10, color: '#fb7185', textDecorationLine: 'line-through', fontWeight: '700' }}>7</T>
+              </View>
+              <T style={{ fontSize: 12, color: C.ink2 }}>{disabledLabel}</T>
+            </View>
+          ) : null}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
             <Pressable onPress={() => { onChange(''); setOpen(false); }} style={{ padding: 8 }}>
               <T style={{ color: C.pri700, fontWeight: '700', fontSize: 13 }}>Clear</T>
             </Pressable>
-            <Pressable onPress={() => { onChange(today); setOpen(false); }} style={{ padding: 8 }}>
+            <Pressable
+              disabled={blocked(today)}
+              onPress={() => { onChange(today); setOpen(false); }}
+              style={{ padding: 8, opacity: blocked(today) ? 0.35 : 1 }}
+            >
               <T style={{ color: C.pri700, fontWeight: '700', fontSize: 13 }}>Today</T>
             </Pressable>
           </View>

@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Polyline } from 'react-native-svg';
 import {
-  Avatar, Badge, Button, Dropdown, EmptyBox, Field, Grid, Icon, IdChip, Input, KLabel, Pulse, Select, StatusBadge, T,
+  Avatar, Badge, Button, Col, Dropdown, EmptyBox, Field, Grid, Icon, IconButton, IdChip, Input, KLabel, Pulse, Select, StatusBadge, T, Table, TokChip,
 } from './ui';
 import { C, MONO, SH, useBp } from '../theme/tokens';
 import { fmtDate } from '../utils/format';
 import { useStore } from '../store/AppStore';
-import { lastVisitOf, patientById } from '../services/selectors';
+import { labsFor, lastVisitOf, patientById } from '../services/selectors';
+import { IS_APP } from '../hooks/useAvailability';
 import { useActions } from '../hooks/useActions';
 import type { Patient, Prescription, Role, Visit } from '../types';
 import type { Errors, PatientForm } from '../utils/validation';
@@ -111,6 +112,8 @@ export function VisitCard({ v, from }: { v: Visit; from?: string }) {
 
 export function RxCard({ rx, from, onReuse }: { rx: Prescription; from: string; onReuse?: () => void }) {
   const { rxView } = useActions();
+  const { db } = useStore();
+  const labs = labsFor(db, rx);
   const more = rx.medicines.length - 3;
   return (
     <View style={[st.vcard, { borderRadius: 16 }]}>
@@ -131,6 +134,15 @@ export function RxCard({ rx, from, onReuse }: { rx: Prescription; from: string; 
         ))}
         {more > 0 ? <T style={{ fontSize: 12, color: C.ink3, paddingLeft: 22, marginTop: 4 }}>{'+' + more + ' more medicine' + (more > 1 ? 's' : '')}</T> : null}
       </View>
+      {labs.length ? (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start', marginTop: 8 }}>
+          <Icon name="flask" size={14} color={C.sky} style={{ marginTop: 2 }} />
+          <T style={{ flex: 1, fontSize: 13, color: C.slate700 }}>
+            <T style={{ fontWeight: '700', color: C.slate700, fontSize: 13 }}>Labs: </T>
+            {labs.join(', ')}
+          </T>
+        </View>
+      ) : null}
       {rx.advice ? (
         <T numberOfLines={1} style={{ fontSize: 12, color: C.ink2, marginTop: 8, paddingLeft: 22 }}>
           {'Advice: ' + rx.advice}
@@ -285,6 +297,114 @@ export function QueueCards({ visits, role, from, empty }: { visits: Visit[]; rol
   );
 }
 
+/* ------------------------------------------------------------------ queue table (web) */
+/** Today's queue as a table — the layout used on the web version. */
+export function QueueTable({ visits, role, compact, from, empty }: { visits: Visit[]; role: Role; compact?: boolean; from: string; empty?: React.ReactNode }) {
+  const { db } = useStore();
+  const a = useActions();
+  const cols: Col<Visit>[] = [
+    { key: 'token', title: 'Token', w: 100, render: (v) => <TokChip value={v.token} /> },
+    {
+      key: 'patient', title: 'Patient', w: compact ? 170 : 200,
+      render: (v) => {
+        const p = patientById(db, v.patientId);
+        return p ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Avatar name={p.name} size="sm" />
+            <View style={{ flexShrink: 1 }}>
+              <T style={{ fontWeight: '700' }}>{p.name}</T>
+              {!compact ? <T style={{ fontSize: 12, color: C.ink3 }}>{p.age + ' yrs · ' + p.gender + (p.bloodGroup ? ' · ' + p.bloodGroup : '')}</T> : null}
+            </View>
+          </View>
+        ) : <T>—</T>;
+      },
+    },
+    { key: 'pid', title: 'Patient ID', w: 112, render: (v) => <IdChip value={v.patientId} /> },
+  ];
+  if (!compact) {
+    cols.push({ key: 'age', title: 'Age', w: 60, render: (v) => <T style={{ color: C.ink2 }}>{String(patientById(db, v.patientId)?.age ?? '—')}</T> });
+    cols.push({
+      key: 'time', title: 'Visit Time', w: 100,
+      render: (v) => (
+        <View style={st.metaRow}>
+          <Icon name="clock" size={13} color={C.ink2} />
+          <T style={{ color: C.ink2 }}>{v.time}</T>
+        </View>
+      ),
+    });
+  }
+  cols.push({ key: 'status', title: 'Status', w: 168, render: (v) => <StatusBadge status={v.status} /> });
+  cols.push({
+    key: 'act', title: 'Actions', w: compact ? 245 : 340, align: 'right',
+    render: (v) => {
+      const billing = compact ? (
+        <IconButton key="bill" icon="receipt" small title="Billing & Tests" onPress={() => a.openBilling(v.id)} testID={'q-bill-' + v.id} />
+      ) : (
+        <Button key="bill" v="s" s="xs" icon="receipt" label="Billing & Tests" onPress={() => a.openBilling(v.id)} testID={'q-bill-' + v.id} />
+      );
+      const open = <Button key="open" v="g" s="xs" icon="user" label="Open" onPress={() => a.qOpen(v.id)} testID={'q-open-' + v.id} />;
+      const cancel = <Dropdown key="dd" testID={'q-dd-' + v.id} items={[{ label: 'Cancel Visit', icon: 'ban', danger: true, onPress: () => a.qCancel(v.id), testID: 'q-cancel-' + v.id }]} />;
+      let btns: React.ReactNode[];
+      if (v.status === 'cancelled') btns = [open];
+      else if (v.status === 'completed')
+        btns = [v.prescriptionId ? <Button key="rx" v="g" s="xs" icon="file-text" label="View Rx" onPress={() => a.rxView(v.prescriptionId!, from)} /> : null, billing, open];
+      else if (v.status === 'in_consultation')
+        btns = [role === 'doctor' ? <Button key="c" v="ok" s="xs" icon="check" label="Complete" onPress={() => a.qComplete(v.id)} testID={'q-complete-' + v.id} /> : null, billing, open, cancel];
+      else btns = [role === 'doctor' ? <Button key="s" s="xs" icon="play" label="Start" onPress={() => a.qStart(v.id)} testID={'q-start-' + v.id} /> : null, billing, open, cancel];
+      return <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', alignItems: 'center' }}>{btns}</View>;
+    },
+  });
+  return <Table cols={cols} rows={visits} rowKey={(v) => v.id} empty={empty} testID="queue-table" />;
+}
+
+/** Today's queue: patient cards in the phone app, the table on the web version. */
+export function QueueView(props: { visits: Visit[]; role: Role; compact?: boolean; from: string; empty?: React.ReactNode }) {
+  return IS_APP ? <QueueCards visits={props.visits} role={props.role} from={props.from} empty={props.empty} /> : <QueueTable {...props} />;
+}
+
+/* ------------------------------------------------------------------ patient list card (phone app) */
+/** One patient in the Patients list on the phone app. */
+export function PatientListCard({ p, onOpen, onEdit, onVisit }: { p: Patient; onOpen: () => void; onEdit: () => void; onVisit: () => void }) {
+  const { db } = useStore();
+  const last = lastVisitOf(db, p.id);
+  return (
+    <View style={st.plcard} testID={'pat-card-' + p.id}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={'Open ' + p.name}
+        onPress={onOpen}
+        style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12 }, pressed && { opacity: 0.7 }]}
+      >
+        <Avatar name={p.name} size="md" />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T style={{ fontWeight: '800', fontSize: 15 }}>{p.name}</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4, marginTop: 4 }}>
+            <IdChip value={p.id} />
+            <T style={{ fontSize: 12, color: C.ink2 }}>{p.age + ' yrs · ' + p.gender}</T>
+            {p.bloodGroup ? <BloodBadge group={p.bloodGroup} /> : null}
+          </View>
+        </View>
+        <Icon name="chevron-right" size={16} color={C.ink3} />
+      </Pressable>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, marginTop: 12 }}>
+        <View style={st.metaRow}>
+          <Icon name="phone" size={12} color={C.ink2} />
+          <T style={{ fontSize: 13, color: C.ink2, fontFamily: MONO }}>{p.mobile}</T>
+        </View>
+        <View style={st.metaRow}>
+          <Icon name="history" size={12} color={C.ink2} />
+          <T style={{ fontSize: 13, color: C.ink2 }}>{last ? 'Last visit ' + fmtDate(last.date) : 'No visits yet'}</T>
+        </View>
+      </View>
+      <View style={st.qactions}>
+        <Button s="xs" icon="plus" label="Create Visit" onPress={onVisit} testID={'pat-card-visit-' + p.id} />
+        <Button v="s" s="xs" icon="edit" label="Edit" onPress={onEdit} testID={'pat-card-edit-' + p.id} />
+        <Button v="g" s="xs" icon="user" label="Profile" onPress={onOpen} testID={'pat-card-open-' + p.id} />
+      </View>
+    </View>
+  );
+}
+
 export function BloodBadge({ group }: { group: string }) {
   return <Badge tone="r" icon="droplet" label={group} />;
 }
@@ -328,5 +448,6 @@ const st = StyleSheet.create({
   qcard: { borderWidth: 1, borderLeftWidth: 4, borderRadius: 14, padding: 16, boxShadow: SH.card, flexGrow: 1 },
   qtoken: { borderWidth: 1, borderColor: C.pri200, backgroundColor: C.pri50, borderRadius: 10, paddingVertical: 6, paddingHorizontal: 10 },
   qactions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: C.lineSoft, marginTop: 14, paddingTop: 12 },
+  plcard: { borderWidth: 1, borderColor: C.line, backgroundColor: C.white, borderRadius: 14, padding: 16, boxShadow: SH.card },
   qchip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12 },
 });

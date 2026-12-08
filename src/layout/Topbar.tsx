@@ -7,6 +7,7 @@ import { ROLE_META } from '../data/constants';
 import { useStore } from '../store/AppStore';
 import { patientById, patientName, rxById, visitById } from '../services/selectors';
 import { todayISO } from '../utils/format';
+import { followUpsOn, isUnavailable } from '../services/schedule';
 import { RoleSwitch } from './Sidebar';
 import type { Db, User } from '../types';
 
@@ -40,6 +41,7 @@ function topCrumbs(p: string, db: Db, u: User): Crumb[] {
     '/settings/prescription/presets': [S, PS, { label: 'Symptoms & Diagnosis' }],
     '/settings/consultation': [S, { label: 'Consultation Settings' }],
     '/settings/staff': [{ label: 'Staff' }],
+    '/settings/availability': [S, { label: 'Doctor Availability' }],
     '/reception/desk': [{ label: 'Dashboard', href: '/reception/dashboard' }, { label: 'Reception Desk' }],
     '/reception/dashboard': [{ label: 'Dashboard' }],
     '/doctor/dashboard': [{ label: 'Dashboard' }],
@@ -48,7 +50,7 @@ function topCrumbs(p: string, db: Db, u: User): Crumb[] {
 }
 
 export function Topbar() {
-  const { user, db, notifRead, setNotifRead, setSidebar, go, signOut, replace } = useStore();
+  const { user, db, availability, notifRead, setNotifRead, setSidebar, go, signOut, replace } = useStore();
   const path = usePathname();
   const { lg, sm } = useBp();
   const insets = useSafeAreaInsets();
@@ -56,9 +58,13 @@ export function Topbar() {
   const t = todayISO();
   const waiting = db.visits.filter((v) => v.date === t && v.status === 'waiting');
   const current = db.visits.find((v) => v.date === t && v.status === 'in_consultation');
+  const fuToday = followUpsOn(db, t).length;
+  const offToday = isUnavailable(availability, t);
   const notifs: { ic: IconName; tone: Tone; txt: string }[] = [
     ...(current ? [{ ic: 'play' as IconName, tone: 's' as Tone, txt: current.token + ' — ' + patientName(db, current.patientId) + ' is in consultation' }] : []),
     ...waiting.slice(0, 3).map((v) => ({ ic: 'clock' as IconName, tone: 'a' as Tone, txt: v.token + ' · ' + patientName(db, v.patientId) + ' is waiting' })),
+    ...(fuToday ? [{ ic: 'message' as IconName, tone: 'p' as Tone, txt: fuToday + ' follow-up' + (fuToday > 1 ? 's' : '') + ' due today — send reminders from the dashboard' }] : []),
+    ...(offToday ? [{ ic: 'calendar-x' as IconName, tone: 'r' as Tone, txt: 'Doctor not available today' }] : []),
     { ic: 'check-circle', tone: 'g', txt: db.visits.filter((v) => v.date === t && v.status === 'completed').length + ' visits completed today' },
   ];
   return (

@@ -6,6 +6,8 @@ export const KEYS = {
   prefs: 'trisetuprefs_v1',
   business: 'trisetubusiness_v1',
   draft: 'trisetudraft_v2',
+  availability: 'trisetuavailability_v1',
+  reminders: 'trisetureminders_v1',
 } as const;
 
 export async function readJSON<T>(key: string): Promise<T | null> {

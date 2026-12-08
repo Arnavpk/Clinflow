@@ -4,7 +4,7 @@ import {
   Avatar, Badge, Button, Card, Col, Dropdown, EmptyBox, ErrBox, Icon, IdChip, LoadingBox, PageHead, Pagination, SearchInput, Select, T, Table, Tabs,
 } from '../components/ui';
 import { BloodBadge, PatientListCard, RxCard, VisitCard } from '../components/domain';
-import { IS_APP } from '../hooks/useAvailability';
+import { useMobileLayout } from '../hooks/useAvailability';
 import { Page } from '../layout/Page';
 import { C, MONO, useBp } from '../theme/tokens';
 import { useStore } from '../store/AppStore';
@@ -30,6 +30,7 @@ export function PatientsScreen() {
   const { db, go } = useStore();
   const a = useActions();
   const { sm } = useBp();
+  const mobile = useMobileLayout();
   const loading = useFakeLoad(400);
   const [q, setQ] = useState('');
   const [field, setField] = useState<SearchField>('all');
@@ -90,7 +91,7 @@ export function PatientsScreen() {
   else
     body = (
       <>
-        {IS_APP ? (
+        {mobile ? (
           <View style={{ padding: 12, gap: 10 }} testID="patients-cards">
             {rows.map((p) => (
               <PatientListCard key={p.id} p={p} onOpen={() => go('/patients/' + p.id)} onEdit={() => a.openEdit(p.id)} onVisit={() => a.openVisit(p.id)} />

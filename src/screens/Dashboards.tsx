@@ -3,7 +3,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { B, Button, Card, CardHead, EmptyBox, Grid, Icon, Note, PageHead, SearchInput, StatCard, StatusBadge, T, TokChip } from '../components/ui';
 import { QueueView, TokenCard } from '../components/domain';
 import { FollowUpsCard } from '../components/followups';
-import { IS_APP, useAvailability } from '../hooks/useAvailability';
+import { useAvailability } from '../hooks/useAvailability';
 import { Page } from '../layout/Page';
 import { C, useBp } from '../theme/tokens';
 import { useStore } from '../store/AppStore';
@@ -12,12 +12,12 @@ import { patientById, patientName, todaysVisits } from '../services/selectors';
 import { dayPart, fmtDate, fmtLong, todayISO } from '../utils/format';
 
 /**
- * Stat cards: a grid on the web and on tablets; in the phone app a single row you swipe sideways,
+ * Stat cards: a grid on tablets and desktops; on phones (the app or a phone browser) a single row you swipe sideways,
  * with the next card peeking in so it's clear the row scrolls.
  */
 function StatRow({ cols, children }: { cols: number; children: React.ReactNode }) {
   const { md, sm, width } = useBp();
-  if (!IS_APP || md) return <Grid cols={cols}>{children}</Grid>;
+  if (md) return <Grid cols={cols}>{children}</Grid>;
   const pad = sm ? 24 : 16;
   const cardW = Math.min(230, Math.round((width - pad * 2) * 0.62));
   return (

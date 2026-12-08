@@ -8,7 +8,7 @@ import { C, MONO, SH, useBp } from '../theme/tokens';
 import { fmtDate } from '../utils/format';
 import { useStore } from '../store/AppStore';
 import { labsFor, lastVisitOf, patientById } from '../services/selectors';
-import { IS_APP } from '../hooks/useAvailability';
+import { useMobileLayout } from '../hooks/useAvailability';
 import { useActions } from '../hooks/useActions';
 import type { Patient, Prescription, Role, Visit } from '../types';
 import type { Errors, PatientForm } from '../utils/validation';
@@ -357,9 +357,10 @@ export function QueueTable({ visits, role, compact, from, empty }: { visits: Vis
   return <Table cols={cols} rows={visits} rowKey={(v) => v.id} empty={empty} testID="queue-table" />;
 }
 
-/** Today's queue: patient cards in the phone app, the table on the web version. */
+/** Today's queue: patient cards on phones (the app or a phone browser), the table on desktop and tablet web. */
 export function QueueView(props: { visits: Visit[]; role: Role; compact?: boolean; from: string; empty?: React.ReactNode }) {
-  return IS_APP ? <QueueCards visits={props.visits} role={props.role} from={props.from} empty={props.empty} /> : <QueueTable {...props} />;
+  const mobile = useMobileLayout();
+  return mobile ? <QueueCards visits={props.visits} role={props.role} from={props.from} empty={props.empty} /> : <QueueTable {...props} />;
 }
 
 /* ------------------------------------------------------------------ patient list card (phone app) */
